@@ -279,6 +279,7 @@ SPC aa      Search shortcuts; Enter streams assistant answer using typed questio
 <cr>        (assistant answer window, normal mode, after response finishes) Input follow-up question with conversation history
 <cr>        (assistant follow-up input, normal,insert modes) Send new question with conversation history
 <esc>       (assistant follow-up input, normal,insert modes) Cancel input and return to conversation
+S           (LLM answer or question/follow-up input, normal mode) Open shared .ai/env settings in a separate tab; saved changes apply to the next request; conversation and draft input remain available
 q           (assistant answer window, normal mode) Close Markdown answer and cancel pending request
 <esc>       (assistant answer window, normal mode) Close Markdown answer and cancel pending request
 SPC ag      Open current file with gedit (Linux)
@@ -287,8 +288,10 @@ SPC au      Undo tree toggle
 SPC cd      Change working directory to current
 SPC fe      Edit file with path in clipboard
 SPC fy      Copy file path
-SPC hc      (visual mode) Translate visual selection with external translate command
-SPC hc      Unavailable in normal mode: Ydc translator command is not configured
+SPC hc      (normal mode) Input text for Chinese/English LLM translation; each follow-up translates its new input; single words get Chinese dictionary entries with pronunciation
+SPC hc      (visual mode) Translate selected text as the first turn, then Enter inputs more text to translate
+SPC hC      (visual mode) Translate visual selection with external translate command
+SPC hC      Unavailable in normal mode: Ydc translator command is not configured
 SPC hr      Open source and translated text side by side
 SPC htc     Unavailable: Yde translator command is not configured
 SPC id      Insert divider and comment it (overlapping TComment/disabled Comment.nvim bindings; commenting may fail)

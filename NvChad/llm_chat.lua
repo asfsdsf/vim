@@ -23,6 +23,24 @@ local function notify(message, level)
   vim.notify(message, level or vim.log.levels.ERROR, { title = "LLM chat" })
 end
 
+local function settings_path()
+  return vim.fn.stdpath("config") .. "/.ai/env"
+end
+
+local function open_settings()
+  local path = settings_path()
+  vim.fn.mkdir(vim.fn.fnamemodify(path, ":h"), "p")
+  -- Keep the conversation and any draft input alive in their original tab.
+  -- Reuse an existing settings window when the file is already open.
+  local buf = vim.fn.bufnr(path)
+  local windows = buf ~= -1 and vim.fn.win_findbuf(buf) or {}
+  if windows[1] then
+    vim.api.nvim_set_current_win(windows[1])
+  else
+    vim.cmd("tabedit " .. vim.fn.fnameescape(path))
+  end
+end
+
 local function child_env()
   local env = vim.fn.environ()
   for _, key in ipairs(env_keys) do env[key] = nil end
@@ -76,7 +94,7 @@ end
 local function window_footer(state)
   local action = state.finished and "close" or "cancel"
   local next_turn = state.finished and " Enter follow-up ·" or ""
-  return next_turn .. " q/Esc " .. action .. " · j/k scroll · y copy "
+  return next_turn .. " S settings · q/Esc " .. action .. " · j/k scroll · y copy "
 end
 
 local function format_turn(turn)
@@ -192,6 +210,7 @@ local function new_answer(opts)
   vim.keymap.set("n", "<CR>", function() followup(state) end, {
     buffer = state.buf, silent = true, desc = "Ask a follow-up with conversation history",
   })
+  vim.keymap.set("n", "S", open_settings, { buffer = state.buf, silent = true, desc = "Open LLM settings" })
   vim.api.nvim_create_autocmd("BufWipeout", {
     buffer = state.buf, once = true, callback = function() stop(state) end,
   })
@@ -203,7 +222,7 @@ local function new_answer(opts)
 end
 
 local function load_settings(state, callback)
-  local path = vim.fn.stdpath("config") .. "/.ai/env"
+  local path = settings_path()
   if vim.fn.filereadable(path) ~= 1 then
     fail(state, "Provider settings are missing. Configure BASE_URL and API_KEY in " .. path)
     return
@@ -521,7 +540,7 @@ followup = function(state)
     relative = "win", win = state.win, width = math.max(1, width - 4),
     height = math.max(1, math.min(3, height - 2)), row = math.max(0, height - 5), col = 1,
     style = "minimal", border = "rounded", title = #state.turns == 0 and " Your question " or " Follow-up question ", title_pos = "center",
-    footer = " Enter send · Esc cancel ", footer_pos = "center",
+    footer = " Enter send · Esc cancel · S settings (normal) ", footer_pos = "center",
   })
   vim.wo[input.win].wrap = true
   vim.wo[input.win].linebreak = true
@@ -550,6 +569,7 @@ followup = function(state)
   vim.keymap.set({ "n", "i" }, "<Esc>", function() dismiss(false) end, {
     buffer = input.buf, silent = true, desc = "Cancel follow-up input",
   })
+  vim.keymap.set("n", "S", open_settings, { buffer = input.buf, silent = true, desc = "Open LLM settings" })
   vim.api.nvim_create_autocmd("WinClosed", {
     pattern = tostring(input.win), once = true, callback = function() dismiss(false) end,
   })

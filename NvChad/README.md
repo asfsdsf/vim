@@ -74,11 +74,27 @@ After an answer finishes, press Enter in the window to open a follow-up input.
 Enter sends it; Escape cancels input. Each request includes its optional reference,
 earlier user questions, and completed assistant answers. Earlier turns and thinking
 notes remain visible in the same window. Settings are reread for each turn.
+Press `S` in normal mode in any answer or question-input window to open the shared
+LLM settings file (`.ai/env` inside the active Neovim configuration directory).
+It opens in a separate tab, reusing an existing window if the file is already open.
+Save with `:w` and return to the conversation with normal tab navigation or
+`:tabclose`. The conversation and draft input remain available; saved changes apply
+to the next request. In insert mode, `S` remains ordinary input text.
 Scroll and copy with normal editor commands; `q` or Escape closes the conversation
 and cancels a pending request. Each entry point starts a fresh conversation.
 `SPC aA` remains a search-only command.
 
-All three entry points use `NvChad/llm_chat.lua`. Other Lua tools can use
+`SPC hc` opens a Chinese/English translation input in normal mode. In visual mode,
+it immediately translates the selected text as the first turn, including multiline
+and block selections. After an answer, press Enter to input more text: each turn
+translates the new input and detects its language independently. English translates
+to Chinese and Chinese to English. A single word gets a dictionary entry in Chinese
+with pronunciation (English IPA or Chinese pinyin), meanings, and bilingual examples.
+`:LLMTranslate your text` also starts a translation. `SPC hC` keeps the previous
+translation bindings (the external visual translator and the normal-mode `Ydc`
+binding, which requires that command to be configured).
+
+All four entry points use `NvChad/llm_chat.lua`. Other Lua tools can use
 `require("llm_chat")` after the shared configuration loads:
 
 ```lua
@@ -96,7 +112,8 @@ chat.open({ title = "Configuration assistant", context = "Your reference text he
 
 The reusable module owns input, conversation history, Markdown rendering,
 streaming, provider settings, proxy fallback, and cancellation. `find_actions.lua`
-and `find_commands.lua` supply their references and task-specific system prompts.
+and `find_commands.lua` supply their references and task-specific system prompts;
+`translate.lua` supplies the translation/dictionary prompt.
 
 The assistant needs `curl` and a trusted shell settings file at
 `vim.fn.stdpath("config") .. "/.ai/env"`. For example:

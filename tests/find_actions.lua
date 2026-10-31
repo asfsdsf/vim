@@ -11,6 +11,7 @@ end
 local assistant = dofile("NvChad/find_actions.lua")
 local chat = require("llm_chat")
 local commands = dofile("NvChad/find_commands.lua")
+local translation = dofile("NvChad/translate.lua")
 local temp = vim.fn.tempname()
 vim.fn.mkdir(temp .. "/.ai", "p")
 local stdpath, executable, notify = vim.fn.stdpath, vim.fn.executable, vim.notify
@@ -107,19 +108,47 @@ local function rendered_heading()
   end, "question heading was not rendered")
 end
 
+local function visit_settings(edit)
+  local tab, win = vim.api.nvim_get_current_tabpage(), vim.api.nvim_get_current_win()
+  local before, request_count, tab_count = text(), #requests, #vim.api.nvim_list_tabpages()
+  local open = vim.fn.maparg("S", "n", false, true).callback
+  check(type(open) == "function" and vim.fn.maparg("S", "i") == "", "settings shortcut missing or intercepting input text")
+  open()
+  local settings_tab = vim.api.nvim_get_current_tabpage()
+  check(vim.fn.resolve(vim.api.nvim_buf_get_name(0)) == vim.fn.resolve(vim.fn.stdpath("config") .. "/.ai/env"),
+    "settings shortcut opened the wrong file: " .. vim.api.nvim_buf_get_name(0) .. " (expected " .. vim.fn.stdpath("config") .. "/.ai/env)")
+  check(settings_tab ~= tab and vim.api.nvim_win_get_config(0).relative == "", "settings replaced an LLM window")
+  if edit then edit() end
+  vim.api.nvim_set_current_tabpage(tab)
+  vim.api.nvim_set_current_win(win)
+  check(text() == before and #requests == request_count, "opening settings changed the draft/conversation or sent a request")
+  open()
+  check(vim.api.nvim_get_current_tabpage() == settings_tab and #vim.api.nvim_list_tabpages() == tab_count + 1,
+    "reopening settings created a duplicate tab")
+  vim.cmd.tabclose()
+  check(vim.api.nvim_get_current_win() == win and text() == before, "closing settings did not restore the LLM window")
+end
+
 local function run()
   assistant.setup()
   commands.setup()
+  translation.setup()
   check(vim.fn.exists(":FindActions") == 2, "command missing")
   check(vim.fn.exists(":LLMChat") == 2 and vim.fn.exists(":FindCommands") == 2, "shared chat commands missing")
   check(vim.fn.maparg("<Space>aa", "n") == "<Cmd>FindActions<CR>", "mapping missing")
   check(vim.fn.maparg("<Space><Space>", "n") == "<Cmd>LLMChat<CR>", "general chat mapping missing")
   check(vim.fn.maparg("<Space>:", "n") == "<Cmd>FindCommands<CR>", "command search mapping missing")
+  check(vim.fn.maparg("<Space>hc", "n") == "<Cmd>LLMTranslate<CR>", "translation input mapping missing")
+  check(vim.fn.maparg("<Space>hc", "x") == "<Cmd>LLMTranslateSelection<CR>", "visual translation mapping missing")
   vim.keymap.set("n", "<Space><Space>", ":<C-f>")
   vim.keymap.set("n", "<Space>:", "<Cmd>call VimuxPromptCommand()<CR>")
+  vim.keymap.set("n", "<Space>hc", "<Cmd>Ydc<CR>")
+  vim.keymap.set("x", "<Space>hc", '<Cmd>call Translate()<CR>')
   wait(function()
     return vim.fn.maparg("<Space><Space>", "n") == "<Cmd>LLMChat<CR>"
       and vim.fn.maparg("<Space>:", "n") == "<Cmd>FindCommands<CR>"
+      and vim.fn.maparg("<Space>hc", "n") == "<Cmd>LLMTranslate<CR>"
+      and vim.fn.maparg("<Space>hc", "x") == "<Cmd>LLMTranslateSelection<CR>"
   end, "scheduled starter mappings replaced chat bindings")
   local avante_opts
   package.loaded["avante.config"] = { override = function(opts) avante_opts = opts end }
@@ -150,6 +179,7 @@ local function run()
   rendered_heading()
   vim.api.nvim_exec_autocmds("VimResized", {})
   check(vim.api.nvim_win_get_config(0).width > 0, "resize failed")
+  visit_settings()
 
   settings('MODEL=""\nREASONING_EFFORT=""')
   answer()
@@ -175,6 +205,7 @@ local function run()
     notices = {}
   end
   local streaming = start_stream("Show all close-window shortcuts")
+  visit_settings()
   streaming.send(': keepalive\r\n\r\n'
     .. 'data: {"choices":[{"delta":{"role":"assistant"},"finish_reason":null}]}\r\n\r\n'
     .. 'data: {"choices":[{"delta":{"reasoning_content":"Checking window shortcuts."},"finish_reason":null}]}\r\n\r\n')
@@ -330,6 +361,8 @@ local function run()
 
   local count = #requests
   open_followup()
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { "Unsent follow-up draft" })
+  visit_settings()
   vim.fn.maparg("<Esc>", "i", false, true).callback()
   check(#requests == count and vim.api.nvim_get_current_win() == conversation_win, "cancelled input sent a request or lost focus")
   open_followup()
@@ -495,10 +528,17 @@ local function run()
   vim.cmd("LLMChat")
   initial_input = vim.api.nvim_get_current_win()
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { "Explain how rainbows form" })
+  visit_settings(function()
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, {
+      'export BASE_URL="' .. base .. '"', 'export API_KEY="test-key"', "MODEL=updated-through-settings",
+    })
+    vim.cmd.write()
+  end)
   vim.fn.maparg("<CR>", "i", false, true).callback()
   wait(function() return #requests > request_count and title():find(" · Answer ", 1, true) end, "general answer did not arrive")
   messages = requests[#requests].body.messages
   check(#messages == 2 and messages[2].content == "Explain how rainbows form", "general prompt included unwanted context")
+  check(requests[#requests].body.model == "updated-through-settings", "next request ignored the saved LLM settings")
   check(messages[1].content:find("general-purpose", 1, true), "general chat still uses shortcut instructions")
   check(title():find("LLM chat", 1, true) and not vim.api.nvim_win_is_valid(initial_input), "general chat title or input dismissal failed")
   conversation_win, conversation_buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
@@ -555,6 +595,98 @@ local function run()
   wait(function() return #requests > request_count and title():find(" · Answer ", 1, true) end, "LLMChat initial argument did not submit")
   messages = requests[#requests].body.messages
   check(#messages == 2 and messages[2].content == "New general topic", "new tool conversation inherited another tool's history")
+
+  -- Translation reuses native input and history, with its own persistent prompt.
+  request_count = #requests
+  vim.cmd("LLMTranslate")
+  initial_input = vim.api.nvim_get_current_win()
+  parent = vim.api.nvim_win_get_config(initial_input).win
+  check(vim.api.nvim_win_get_config(initial_input).relative == "win" and #requests == request_count,
+    "opening translation did not wait for input")
+  vim.fn.maparg("<Esc>", "i", false, true).callback()
+  check(not vim.api.nvim_win_is_valid(parent) and #requests == request_count, "translation cancel sent a request or left a window")
+
+  vim.cmd("LLMTranslate")
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { "serendipity" })
+  vim.fn.maparg("<CR>", "i", false, true).callback()
+  wait(function() return #requests > request_count and title():find(" · Answer ", 1, true) end, "translation input did not submit")
+  messages = requests[#requests].body.messages
+  check(#messages == 2 and messages[2].content == "serendipity", "translation inherited another tool's context")
+  local translation_prompt = messages[1].content
+  check(translation_prompt:find("translator and dictionary", 1, true) and title():find("Translation", 1, true),
+    "translation used the general chat prompt or title")
+  conversation_win, conversation_buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
+  first_transcript, first_answer = text(), response.body.choices[1].message.content
+  local translation_followup = send_followup("明天见。")
+  wait(function() return title():find(" · Answer ", 1, true) end, "translation follow-up did not finish")
+  messages = translation_followup.body.messages
+  check(#messages == 4 and messages[1].content == translation_prompt and messages[2].content == "serendipity"
+    and messages[3].role == "assistant" and messages[3].content == first_answer and messages[4].content == "明天见。",
+    "translation follow-up lost its prompt, history, or new source text")
+  check(text():find(first_transcript, 1, true), "translation follow-up removed the first turn")
+  vim.fn.maparg("q", "n", false, true).callback()
+
+  -- Exercise the actual visual mapping with fresh selections, rather than stale
+  -- '< / '> marks. Source text, registers, and the selection option must survive.
+  local source = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_set_current_buf(source)
+  local source_lines = { "alpha 中文 omega", "bravo 世界 end", "charlie" }
+  vim.api.nvim_buf_set_lines(source, 0, -1, false, source_lines)
+  vim.fn.setreg("v", "saved visual register")
+  vim.fn.setreg("0", "saved yank register")
+  vim.fn.setreg('"', "saved unnamed register")
+  local registers = {}
+  for _, name in ipairs({ '"', "0", "v" }) do registers[name] = vim.fn.getreginfo(name) end
+  local selection_option = vim.o.selection
+  local function selected(mode, start, finish, expected, exclusive)
+    vim.o.selection = exclusive and "exclusive" or "inclusive"
+    vim.api.nvim_win_set_cursor(0, start)
+    vim.cmd.normal({ args = { mode }, bang = true })
+    vim.api.nvim_win_set_cursor(0, finish)
+    local count = #requests
+    vim.api.nvim_feedkeys(" hc", "xt", false)
+    wait(function() return #requests > count and title():find(" · Answer ", 1, true) end, "visual selection did not translate")
+    local sent = requests[#requests].body.messages
+    check(#sent == 2 and sent[1].content == translation_prompt and sent[2].content == expected,
+      "wrong visual text: " .. vim.inspect(sent))
+    for name, value in pairs(registers) do
+      check(vim.deep_equal(vim.fn.getreginfo(name), value), "visual translation changed register " .. name)
+    end
+  end
+  selected("v", { 1, 0 }, { 1, 4 }, "alpha")
+  -- Visual first turns support the same Enter-to-translate follow-up flow.
+  conversation_win, conversation_buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
+  local visual_followup = send_followup("你好")
+  wait(function() return title():find(" · Answer ", 1, true) end, "visual translation follow-up did not finish")
+  messages = visual_followup.body.messages
+  check(#messages == 4 and messages[2].content == "alpha" and messages[4].content == "你好", "visual first turn lost follow-up history")
+  vim.fn.maparg("q", "n", false, true).callback()
+  local cases = {
+    { "v", { 1, 4 }, { 1, 0 }, "alpha" },
+    { "v", { 1, 6 }, { 1, 9 }, "中文" },
+    { "v", { 1, 6 }, { 2, 5 }, "中文 omega\nbravo " },
+    { "V", { 1, 6 }, { 2, 0 }, source_lines[1] .. "\n" .. source_lines[2] },
+    { "\22", { 1, 1 }, { 2, 3 }, "lph\nrav" },
+    { "v", { 1, 0 }, { 1, 5 }, "alpha", true },
+  }
+  for _, case in ipairs(cases) do
+    selected(unpack(case))
+    vim.fn.maparg("q", "n", false, true).callback()
+    check(vim.api.nvim_get_current_buf() == source and vim.deep_equal(vim.api.nvim_buf_get_lines(source, 0, -1, false), source_lines),
+      "visual translation changed the source buffer or failed to restore focus")
+  end
+  vim.o.selection = selection_option
+
+  -- The settings shortcut also works before a configuration file exists, and
+  -- filenames with spaces must remain a single path.
+  local configured_stdpath = vim.fn.stdpath
+  vim.fn.stdpath = function(kind) return kind == "config" and (temp .. "/new config") or configured_stdpath(kind) end
+  chat.open()
+  visit_settings()
+  check(vim.fn.isdirectory(vim.fn.stdpath("config") .. "/.ai") == 1, "missing settings directory was not created")
+  check(vim.fn.filereadable(vim.fn.stdpath("config") .. "/.ai/env") == 0, "opening settings wrote a file without saving")
+  vim.fn.maparg("<Esc>", "i", false, true).callback()
+  vim.fn.stdpath = configured_stdpath
 end
 
 local ok, err = xpcall(run, debug.traceback)
@@ -564,5 +696,5 @@ vim.fn.stdpath, vim.fn.executable, vim.notify = stdpath, executable, notify
 vim.env.https_proxy, vim.env.http_proxy, vim.env.BASE_URL, vim.env.API_KEY, vim.env.MODEL = unpack(inherited)
 vim.fn.delete(temp, "rf")
 if not ok then io.stderr:write(err .. "\n"); vim.cmd("cquit 1") end
-print("llm_chat, find_actions, find_commands: local integration checks passed")
+print("llm_chat, find_actions, find_commands, translate: local integration checks passed")
 vim.cmd("qa!")

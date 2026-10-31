@@ -1012,7 +1012,7 @@ endif
     " - function to add count to translate for repl
     " - map SPC hr to start repl translation
     " - function to translate region
-    " - map SPC hc to translate
+    " - map SPC hc to LLM translation; SPC hC keeps the legacy translator
 " 9.2_Vim-multiple-cursor
     " - enable mouse for vim-multiple-cursor
     " - clear default mappings of vim-multiple-cursor
@@ -1110,8 +1110,11 @@ endif
 
     let g:translate_count=0
 
-    " - map SPC hc to translate
+    " - map SPC hc to LLM translation; SPC hC keeps the legacy translator
     " vnoremap <silent> <c-h>c <cmd>:<C-u>Ydv<CR>
+    if has('nvim')
+      execute 'lua dofile(' . json_encode(expand('<sfile>:p:h') . '/translate.lua') . ').setup()'
+    endif
 
 " ***********************************************************************
 " 9.2_Vim-multiple-cursor
