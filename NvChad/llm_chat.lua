@@ -390,7 +390,8 @@ local function request(state, cfg, proxy)
     "data-binary = " .. curl_quote(vim.json.encode(payload)),
     "proxy = " .. curl_quote(proxy or ""),
     'noproxy = ""', 'silent', 'show-error', 'no-buffer',
-    'connect-timeout = 10', 'max-time = 120', 'write-out = "\\n__LLM_HTTP_STATUS__:%{http_code}"',
+    -- Only connecting is bounded: long answers may stream for as long as they need.
+    'connect-timeout = 10', 'write-out = "\\n__LLM_HTTP_STATUS__:%{http_code}"',
   }, "\n") .. "\n"
   local stream = { chunks = {}, seen = false, complete = false, closed = false }
   local function provider_error(error_message, status)
@@ -450,7 +451,7 @@ local function request(state, cfg, proxy)
   end)
   present(state, "*Thinking about your question…*", "Thinking…")
   state.job = vim.system({ "curl", "-q", "--config", "-" }, {
-    stdin = config, env = child_env(), clear_env = true, timeout = 121000,
+    stdin = config, env = child_env(), clear_env = true,
     stdout = vim.schedule_wrap(function(err, chunk)
       if state.cancelled or stream.error then return end
       if err then stream_error("Could not read the streamed response."); return end

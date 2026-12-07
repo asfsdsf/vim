@@ -433,7 +433,7 @@ local function run()
   settings("", "http://127.0.0.1:" .. closed_port .. "/v1")
   error_answer("Could not connect")
 
-  -- Bound timeout verification without waiting two minutes or contacting HTTPS.
+  -- Simulate a connect timeout without contacting HTTPS.
   -- It also checks that HTTPS_PROXY wins over ALL_PROXY for an HTTPS provider.
   local system, curl_options = vim.system
   vim.system = function(command, options, callback)
@@ -447,7 +447,8 @@ local function run()
   error_answer("The request timed out")
   check(curl_options.stdin:find('proxy = "http://127.0.0.1:' .. port .. '"', 1, true), "HTTPS proxy priority wrong")
   check(curl_options.clear_env and curl_options.env.http_proxy == nil, "inherited proxy not cleared")
-  check(curl_options.timeout == 121000 and curl_options.stdin:find("max-time = 120", 1, true), "timeout not bounded")
+  check(curl_options.timeout == nil and not curl_options.stdin:find("max-time", 1, true)
+    and curl_options.stdin:find("connect-timeout = 10", 1, true), "long answers must not time out")
   vim.system = system
 
   settings()
